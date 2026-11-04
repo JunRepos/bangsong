@@ -441,6 +441,18 @@
   .note-body .field .tools{display:inline-flex}
   .note-count{font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; margin:-6px 0 6px; text-align:right}
   .note-count.over{color:var(--onair); font-weight:700}
+  .sr-only{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0}
+  .rec-list{display:flex; flex-direction:column; gap:8px}
+  .rec-row{border:1px solid var(--rule); background:var(--surface); border-radius:12px; padding:10px 12px}
+  .rec-h{display:flex; flex-wrap:wrap; gap:6px 8px; align-items:baseline}
+  .rec-h b{font-size:14.5px}
+  .rec-h .sid{font-family:var(--mono); font-size:12px; color:var(--muted)}
+  .rec-ups{font-size:12px; color:var(--ink-2)}
+  .rec-len{margin-left:auto; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums}
+  .rec-row .field{margin:8px 0 0}
+  .rec-row textarea{width:100%}
+  .rec-more{margin-top:10px}
+  .rec-more > summary{cursor:pointer; font-size:13px; font-weight:700; color:var(--k-video); padding:6px 0}
   .acts{display:flex; flex-direction:column; gap:6px}
   .act-row{display:flex; gap:12px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; border:1px solid var(--rule); background:var(--surface); border-radius:12px; padding:11px 14px}
   .act-main{flex:1 1 260px; min-width:0}
@@ -2967,6 +2979,84 @@ var FIREBASE_CONFIG = {
     render();
   }
   function actMemo(pp, act){ return ((noteOf(pp.key).acts || {})[act.id]) || ""; }
+  /* 작품마다 세특 활동 하나 — 작품 화면에서 쓴 부원별 기록이 세특 탭의 그 활동 메모로 들어갑니다.
+     세특 탭에 이름이 비슷한 활동을 먼저 만들어 두었으면 그 활동에 이어 붙입니다. */
+  function actForProd(p){
+    var linked = actsList().filter(function(a){ return a.prodId === p.id; })[0];
+    if(linked) return linked;
+    function norm(t){ return String(t || "").replace(/[\s‘’'"·]|제작|만들기/g, ""); }
+    var pt = norm(p.title);
+    var hit = pt ? actsList().filter(function(a){
+      var at = norm(a.title);
+      return !a.prodId && a.source !== "paper" && at && (at.indexOf(pt) >= 0 || pt.indexOf(at) >= 0);
+    })[0] : null;
+    return hit || {id: "prod-" + p.id, title: p.title + " 제작", date: p.date || TODAY, desc: p.logline || "", prodId: p.id, fresh: true};
+  }
+  // 처음 기록을 쓸 때 활동 목록에 조용히 넣습니다(쓰는 중이라 화면은 다시 그리지 않음)
+  function keepProdAct(p, a){
+    if(actsList().some(function(x){ return x.prodId === p.id; })) return;
+    var list = actsList().filter(function(x){ return x.id !== a.id; });
+    var b = {};
+    Object.keys(a).forEach(function(k){ if(k !== "fresh") b[k] = a[k]; });
+    b.prodId = p.id;
+    list.push(b);
+    State.acts = list;
+    if(State.cloud){
+      FB.db.collection("bcJoin").doc("acts").set({kind: "acts", list: list, updatedAt: Date.now()})["catch"](function(e){ toast(errText(e)); });
+    } else lsSet("bs.acts", list);
+  }
+  function prodRecords(p){
+    var s = el("section", "prod-rec");
+    s.appendChild(secHead("부원별 활동 기록", "선생님만 보입니다"));
+    var act = actForProd(p);
+    s.appendChild(el("p", "hint", "부원마다 이 작품에서 실제로 맡은 일과 한 일을 적어 두세요. 세특 탭의 ‘" + act.title + "’ 활동 메모와 같은 칸이라, 거기서 초안을 만들 때 그대로 쓰입니다."));
+    var items = itemsOf(p.id);
+    var people = notePeople();
+    function rolesOf(pp){
+      return (p.credits || []).filter(function(c){ return c.name && (c.name === pp.name || (c.uid && pp.uids.indexOf(c.uid) >= 0)); })
+        .map(function(c){ return c.role || "참여"; });
+    }
+    function upsOf(pp){ return items.filter(function(x){ return mine(pp, x); }); }
+    var front = [], rest = [];
+    people.forEach(function(pp){ (rolesOf(pp).length || upsOf(pp).length || actMemo(pp, act).trim() ? front : rest).push(pp); });
+    function row(pp){
+      var r = el("div", "rec-row");
+      var h = el("div", "rec-h");
+      h.appendChild(el("b", null, pp.name));
+      if(pp.sid) h.appendChild(el("span", "sid", pp.sid));
+      rolesOf(pp).forEach(function(role){ h.appendChild(el("span", "tag", role)); });
+      var ups = upsOf(pp);
+      if(ups.length){
+        var byLabel = {};
+        ups.forEach(function(x){ var l = x.label || "자료"; byLabel[l] = (byLabel[l] || 0) + 1; });
+        h.appendChild(el("span", "rec-ups", "올린 것 " + Object.keys(byLabel).map(function(l){ return l + " " + byLabel[l]; }).join(" · ")));
+      }
+      var cnt = el("span", "rec-len", "");
+      h.appendChild(cnt);
+      r.appendChild(h);
+      var f = noteField(pp, "act:" + act.id, pp.name + " 기록", "무엇을 맡아 어떻게 했는지 — 예) 체육대회 사진 40여 장 중 12장을 골라 장면 순서를 짜고, 빠른 컷 구간의 자막을 씀", 2,
+        function(val){ keepProdAct(p, act); cnt.textContent = val.trim() ? val.trim().length + "자" : ""; });
+      f.box.querySelector("label").className = "sr-only";
+      var cur = f.ta.value.trim();
+      cnt.textContent = cur ? cur.length + "자" : "";
+      r.appendChild(f.box);
+      return r;
+    }
+    var list = el("div", "rec-list");
+    if(!front.length) list.appendChild(el("p", "hint", "크레딧에 든 부원이나 올린 사람이 아직 없습니다. 아래에서 부원을 골라 적으세요."));
+    front.forEach(function(pp){ list.appendChild(row(pp)); });
+    s.appendChild(list);
+    if(rest.length){
+      var more = document.createElement("details");
+      more.className = "rec-more";
+      more.appendChild(el("summary", null, "다른 부원 " + rest.length + "명"));
+      var ml = el("div", "rec-list");
+      rest.forEach(function(pp){ ml.appendChild(row(pp)); });
+      more.appendChild(ml);
+      s.appendChild(more);
+    }
+    return s;
+  }
   // 진로 신문 칼럼으로 쓴 200자 안팎의 메모(사실만)
   function paperMemo(pp){
     var cols = columnsOf(pp).sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
@@ -3114,6 +3204,7 @@ var FIREBASE_CONFIG = {
       row.appendChild(main);
       var tools = el("div", "tools");
       if(a.source === "paper") tools.appendChild(toolBtn("칼럼으로 메모 채우기", function(){ fillPaper(a, people); }));
+      if(a.prodId && prodById(a.prodId)) tools.appendChild(toolBtn("작품 열기", function(){ State.tab = "studio"; lsSet("bs.tab", "studio"); openDetail(a.prodId); }));
       tools.appendChild(toolBtn("고치기", function(){ actEditing = a.id; render(); }));
       tools.appendChild(toolBtn("지우기", function(){
         if(!window.confirm("‘" + a.title + "’ 활동을 지울까요? 부원별 메모 칸이 목록에서 사라집니다.")) return;
@@ -3525,9 +3616,18 @@ var FIREBASE_CONFIG = {
 
     // 크레딧
     var cs = el("section");
-    cs.appendChild(secHead("크레딧", (p.credits || []).length ? (p.credits.length + "명") : ""));
+    var crB = null;
+    if(canEditProd(p)){
+      crB = el("button", "link-btn", "누가 맡나요 · 고치기");
+      crB.type = "button";
+      crB.addEventListener("click", function(){
+        openProd(p);
+        setTimeout(function(){ $("p-crew-field").scrollIntoView({block: "start", behavior: "smooth"}); }, 250);
+      });
+    }
+    cs.appendChild(secHead("크레딧", (p.credits || []).length ? (p.credits.length + "명") : "", crB));
     var credits = (p.credits || []).filter(function(c){ return c.role || c.name; });
-    if(!credits.length) cs.appendChild(emptyBox("아직 크레딧이 없어요", canEditProd(p) ? "‘고치기’에서 역할을 정하세요" : ""));
+    if(!credits.length) cs.appendChild(emptyBox("아직 크레딧이 없어요", canEditProd(p) ? "오른쪽 위 ‘고치기’에서 역할과 부원을 정하세요" : ""));
     else {
       var dl = el("dl", "credits");
       credits.forEach(function(c){
@@ -3538,6 +3638,9 @@ var FIREBASE_CONFIG = {
       cs.appendChild(dl);
     }
     wrap.appendChild(cs);
+
+    // 선생님만: 부원마다 이 작품에서 무엇을 했는지(세특 탭의 활동 메모와 같은 칸)
+    if(State.teacher && p.status === "go") wrap.appendChild(prodRecords(p));
 
     // 기획 메모 · 링크 · 파일
     if(p.body || (p.links && p.links.length) || (p.files && p.files.length) || (p.photos && p.photos.length)){
@@ -3759,7 +3862,7 @@ var FIREBASE_CONFIG = {
     document.body.classList.toggle("wide", window.innerWidth >= 1024);
     renderStation();
     renderTabs();
-    if(State.tab === "notes" && !State.detailId && noteFocused()) return;
+    if(noteFocused()) return;
     renderFab();
     var v = $("view");
     clear(v);
