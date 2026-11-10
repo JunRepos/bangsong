@@ -1689,12 +1689,20 @@ var FIREBASE_CONFIG = {
       });
     });
   }
+  // 부원이 적은 주소는 http(s) 만 링크로 씁니다. javascript: 같은 주소는 눌러도 아무 일이 없게 막습니다.
+  // (입력칸에서도 검사하지만, 서버에 직접 쓴 값까지 막으려고 그릴 때 한 번 더 봅니다.)
+  function safeHref(u, allowData){
+    u = String(u || "").trim();
+    if(/^https?:\/\//i.test(u)) return u;
+    if(allowData && /^data:/i.test(u)) return u;   // 데모 모드에서 기기에 담아 둔 파일(내려받기 전용)
+    return "#";
+  }
   function fileChips(files, onRemove, into){
     var box = into || el("div", "files");
     (files || []).forEach(function(f, i){
       var c = el(onRemove ? "div" : "a", "filechip");
       if(!onRemove){
-        c.href = f.url; c.target = "_blank"; c.rel = "noopener noreferrer";
+        c.href = safeHref(f.url, true); c.target = "_blank"; c.rel = "noopener noreferrer";
         if(/^data:/.test(f.url || "")) c.download = f.name || "파일";
       }
       c.appendChild(el("b", null, fileKind(f.name, f.type)));
@@ -1778,7 +1786,7 @@ var FIREBASE_CONFIG = {
     var meta = el("div", "vmeta");
     meta.appendChild(el("span", null, what));
     var a = el("a", null, "새 창에서 열기");
-    a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.href = safeHref(url); a.target = "_blank"; a.rel = "noopener noreferrer";
     meta.appendChild(a);
     if(v.kind !== "youtube") meta.appendChild(el("span", null, "안 보이면 드라이브 공유를 ‘링크가 있는 모든 사용자’로"));
     box.appendChild(meta);
@@ -1791,7 +1799,7 @@ var FIREBASE_CONFIG = {
       var vb = videoBox(x.url, x.name && x.name !== x.url ? x.name : "");
       if(vb){ wrap.appendChild(vb); return; }
       var a = el("a", null, x.name || x.url);
-      a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.href = safeHref(x.url); a.target = "_blank"; a.rel = "noopener noreferrer";
       lk.appendChild(a);
     });
     if(lk.firstChild) wrap.appendChild(lk);
