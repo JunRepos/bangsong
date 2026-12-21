@@ -3128,6 +3128,58 @@ var FIREBASE_CONFIG = {
     setTimeout(function(){ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
     toast("세특 표를 내려받았습니다");
   }
+  /* Claude 세특 작업대로 보낼 자료 — 부원별 칼럼 · 크레딧 · 올린 것 · 피드백 · 선생님 메모(사진은 장 수만).
+     내려받은 파일을 작업대 페이지의 ‘사이트 자료 불러오기’에 넣으면 Claude가 읽고 초안을 씁니다. */
+  function exportForClaude(people){
+    function cut(t, n){ t = String(t || ""); return t.length > n ? t.slice(0, n) + "…" : t; }
+    function title(id){ var p = prodById(id); return p ? p.title : ""; }
+    var data = {
+      kind: "bangsong-seteuk", ver: 1, at: new Date().toISOString(), club: State.info.name || "",
+      acts: actsList().map(function(a){ return {id: a.id, title: a.title, date: a.date, desc: a.desc || "", prodId: a.prodId || "", source: a.source || ""}; }),
+      prods: State.prods.filter(function(p){ return p.status === "go"; }).map(function(p){
+        var k = kindOf(p);
+        return {id: p.id, title: p.title, kind: k.label, date: p.date, logline: p.logline || "", body: cut(p.body, 1500),
+                stage: isArchived(p) ? "완료" : k.stages[p.stage],
+                credits: (p.credits || []).filter(function(c){ return c.name; }).map(function(c){ return {role: c.role || "", name: c.name}; })};
+      }),
+      people: people.map(function(pp){
+        var nt = noteOf(pp.key);
+        var roles = [];
+        State.prods.filter(function(p){ return p.status === "go"; }).forEach(function(p){
+          (p.credits || []).forEach(function(c){
+            if(c.name === pp.name || (c.uid && pp.uids.indexOf(c.uid) >= 0)) roles.push({prodId: p.id, prod: p.title, role: c.role || "참여"});
+          });
+        });
+        return {
+          sid: pp.sid, name: pp.name, roles: roles,
+          columns: columnsOf(pp).map(function(c){
+            var st = c.style || {};
+            return {prodId: c.prodId, prod: title(c.prodId), dept: c.dept || "", headline: c.headline || "", text: c.text || "",
+                    message: c.message || "", prepare: c.prepare || "", future: c.future || "", size: c.size === "full" ? "한 페이지" : "반 페이지",
+                    photos: (c.photos || []).length, caps: (c.caps || []).filter(Boolean),
+                    design: [st.pos && "사진 위치", st.size && "사진 크기", st.color && "기사 색"].filter(Boolean),
+                    lead: c.lead || "", learn: c.learn || "", at: c.updatedAt || c.createdAt || 0};
+          }),
+          items: State.items.filter(function(x){ return !(x.label === "칼럼" || x.dept) && mine(pp, x); }).map(function(x){
+            return {prodId: x.prodId, prod: title(x.prodId), label: x.label, text: cut(x.text, 1500),
+                    links: splitLinks(x.link).length, photos: (x.photos || []).length, files: (x.files || []).length, at: x.updatedAt || x.createdAt || 0};
+          }),
+          feedback: State.comments.filter(function(cm){ return pp.uids.indexOf(cm.uid) >= 0 || cm.name === pp.name; }).map(function(cm){
+            return {prodId: cm.prodId, prod: title(cm.prodId), text: cut(cm.text, 400)};
+          }),
+          teacher: {memo: nt.memo || "", acts: nt.acts || {}, draft: nt.draft || ""}
+        };
+      })
+    };
+    var blob = new Blob([JSON.stringify(data, null, 1)], {type: "application/json"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "방송부_세특자료_" + TODAY.replace(/-/g, "") + ".json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
+    toast("Claude용 자료를 내려받았습니다 — 작업대 페이지에서 불러오세요");
+  }
   function noteField(pp, field, label, ph, rows, onInput){
     var f = el("div", "field");
     var id = "nt-" + field.replace(/[^0-9A-Za-z_-]/g, "_") + "-" + noteDocId(pp.key);
@@ -3236,6 +3288,13 @@ var FIREBASE_CONFIG = {
     info.appendChild(document.createTextNode("동아리활동 특기사항은 연간 500자(1,500바이트)까지, 실제적인 활동과 역할 위주로 개별적 특성이 드러나게 씁니다. "
       + "학교명 · 상호명 · 대학명 · 대회 수상 · 논문은 쓸 수 없고, AI로 만든 글을 그대로 넣으면 안 됩니다. ‘칼럼으로 메모 채우기’는 사이트 기록의 사실만 이은 뼈대이니 관찰한 내용으로 다듬어 쓰세요."));
     v.appendChild(info);
+    var cl = el("div", "btn-row");
+    var clb = el("button", "btn", "Claude 세특 작업대용 자료 내려받기");
+    clb.type = "button";
+    clb.addEventListener("click", function(){ exportForClaude(people); });
+    cl.appendChild(clb);
+    cl.appendChild(el("span", "hint", "칼럼 · 맡은 역할 · 올린 것 · 피드백 · 선생님 메모가 한 파일로 나옵니다. 작업대 페이지의 ‘사이트 자료 불러오기’에 넣으세요."));
+    v.appendChild(cl);
     renderActs(v, people);
     var acts = actsList();
     var done = people.filter(function(pp){ var d = noteOf(pp.key).draft || ""; return d.trim() && !noteChecks(d).length; }).length;
